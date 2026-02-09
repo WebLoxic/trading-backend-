@@ -1,3 +1,6 @@
+
+#daily_instrument_status.py 
+
 import psycopg2
 import os
 from datetime import date

@@ -1,18 +1,39 @@
+
 # app/services/wallet_service.py
+
 from sqlalchemy.orm import Session
-from typing import Any
-from app import models
+from decimal import Decimal
+from app.models.wallet_model import WalletBalance, WalletTransaction
 
-class WalletService:
-    def __init__(self, db: Session, user):
-        self.db = db
-        self.user = user
 
-    def get_balance(self) -> Any:
-        # Query wallet_balances
-        # return dummy if not found
-        return {"balance": 1000.0}
+def credit_wallet(
+    db: Session,
+    user_email: str,
+    amount: Decimal,
+    reason: str,
+    reference_id: str | None,
+    note: str | None = None,
+):
+    wallet = (
+        db.query(WalletBalance)
+        .filter(WalletBalance.user_email == user_email)
+        .first()
+    )
 
-    def create_topup(self, payload):
-        # create order, return checkout details
-        return {"ok": True, "order": {"id": "demo_topup"}}
+    if not wallet:
+        wallet = WalletBalance(user_email=user_email, balance=0)
+        db.add(wallet)
+        db.flush()
+
+    wallet.balance += float(amount)
+
+    txn = WalletTransaction(
+        user_email=user_email,
+        amount=float(amount),
+        reason=reason,
+        reference_id=reference_id,
+        note=note,
+    )
+
+    db.add(txn)
+    db.commit()

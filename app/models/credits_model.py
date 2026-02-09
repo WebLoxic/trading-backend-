@@ -1,6 +1,10 @@
+
+#credits_model.py 
+
 from sqlalchemy import Column, BigInteger, Numeric, TIMESTAMP, Text
 from sqlalchemy.sql import func
-from app.core.database import Base
+from app.db import Base
+
 from sqlalchemy import ForeignKey
 
 class CreditsBalance(Base):

@@ -1,4 +1,8 @@
+
+
 # app/api/admin_routes.py
+
+
 from fastapi import APIRouter, Depends, Query, HTTPException
 from typing import Optional, List
 from sqlalchemy.orm import Session
@@ -143,3 +147,5 @@ def admin_stats(db: Session = Depends(get_db), _admin = Depends(get_current_acti
         "total_payments_amount": float(total_payments),
         "recent_credential_history": recent_activities,
     }
+
+

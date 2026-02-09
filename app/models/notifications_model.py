@@ -1,8 +1,12 @@
+
+#notifications_models.py 
+
 from sqlalchemy import Column, BigInteger, Text, Boolean, TIMESTAMP
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.sql import func
 from sqlalchemy import ForeignKey
-from app.core.database import Base
+from app.db import Base
+
 
 class Notification(Base):
     __tablename__ = "notifications"

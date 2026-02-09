@@ -1,4 +1,6 @@
+
 # app/services/notifications_service.py
+
 from sqlalchemy.orm import Session
 
 class NotificationsService:

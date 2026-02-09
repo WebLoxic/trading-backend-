@@ -2,17 +2,16 @@
 
 import asyncio
 import json
-import redis
+from app.db.redis_client import redis_client
 import logging
 from app.ws_manager import ws_manager
 
 log = logging.getLogger("candle_ws_bridge")
 
-r = redis.Redis(
-    host="localhost",
-    port=6379,
-    decode_responses=True
-)
+
+#redis
+r = redis_client
+
 
 async def candle_ws_bridge():
     pubsub = r.pubsub()

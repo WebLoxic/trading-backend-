@@ -1,8 +1,12 @@
+
+#marketplace_models.py 
+
 from sqlalchemy import Column, BigInteger, Text, Numeric, TIMESTAMP, ARRAY
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.sql import func
 from sqlalchemy import ForeignKey
-from app.core.database import Base
+from app.db import Base
+
 
 class MarketplaceStrategy(Base):
     __tablename__ = "marketplace_strategies"

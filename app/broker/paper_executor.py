@@ -1,10 +1,13 @@
+
+#paper_executor.py
+
 from decimal import Decimal
 from sqlalchemy import text
 from app.db import SessionLocal
 import logging
+from datetime import datetime
 
 log = logging.getLogger("paper_executor")
-
 
 def place_order(
     *,
@@ -14,56 +17,28 @@ def place_order(
     exchange: str,
     side: str,
     quantity: int,
-    price: Decimal
-) -> dict:
-    log.info(
-        f"🟡 PAPER ORDER | {side} | {symbol} | QTY {quantity} @ {price}"
-    )
-
+    price: Decimal,
+):
     db = SessionLocal()
     try:
-        db.execute(
-            text("""
-                INSERT INTO positions (
-                    user_id,
-                    instrument_token,
-                    symbol,
-                    exchange,
-                    quantity,
-                    avg_price,
-                    side,
-                    status,
-                    created_at
-                )
-                VALUES (
-                    :uid,
-                    :token,
-                    :symbol,
-                    :exchange,
-                    :qty,
-                    :price,
-                    :side,
-                    'OPEN',
-                    now()
-                )
-            """),
-            {
-                "uid": user_id,
-                "token": instrument_token,
-                "symbol": symbol,
-                "exchange": exchange,
-                "qty": quantity,
-                "price": price,
-                "side": side,
-            }
+        log.info(
+            f"🟡 PAPER ORDER | {side} | {symbol} | QTY {quantity} @ {price}"
         )
-        db.commit()
 
+        # ✅ FAKE BROKER ORDER ID
+        order_id = f"PAPER-{int(datetime.utcnow().timestamp())}"
+
+        # ✅ ALWAYS SUCCESS
         return {
-            "order_id": f"PAPER-{instrument_token}",
-            "status": "FILLED",
-            "filled_price": price,
+            "order_id": order_id,
+            "status": "SUCCESS",
+            "filled_price": Decimal(price),
+            "exchange_time": datetime.utcnow(),
         }
+
+    except Exception as e:
+        log.exception("❌ PAPER ORDER FAILED")
+        raise
 
     finally:
         db.close()

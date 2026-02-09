@@ -1,3 +1,8 @@
+
+
+#quantity_calculator.py 
+
+
 from decimal import Decimal
 
 def calculate_quantity(
@@ -24,3 +29,5 @@ def calculate_quantity(
         qty = capital / entry_price
 
     return int(qty)
+
+

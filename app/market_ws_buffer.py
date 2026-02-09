@@ -2,7 +2,7 @@
 
 import json
 import logging
-import redis
+from app.db.redis_client import redis_client
 from kiteconnect import KiteTicker
 from sqlalchemy import text
 from app.db import SessionLocal
@@ -11,16 +11,6 @@ from app.config import KITE_API_KEY
 log = logging.getLogger("market_ws_buffer")
 logging.basicConfig(level=logging.INFO)
 
-
-# ===============================
-# REDIS CONNECTION
-# ===============================
-redis_client = redis.Redis(
-    host="localhost",
-    port=6379,
-    db=0,
-    decode_responses=True
-)
 
 
 class MarketWebSocketBuffer:

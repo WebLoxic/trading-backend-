@@ -1,129 +1,8 @@
-# # app/api/broker_zerodha.py
-# import os
-# import hashlib
-# from datetime import datetime, timedelta
-# from typing import Optional
-
-# from fastapi import APIRouter, HTTPException
-# from pydantic import BaseModel
-# import httpx
-
-# from app.db import SessionLocal  # your existing SQLAlchemy session factory
-# from sqlalchemy import text
-
-# router = APIRouter()
-
-# KITE_API_KEY = os.getenv("KITE_API_KEY")
-# KITE_API_SECRET = os.getenv("KITE_API_SECRET")
-# KITE_SESSION_URL = os.getenv("KITE_SESSION_URL", "https://api.kite.trade/session/token")
-
-# class ExchangeIn(BaseModel):
-#     user_id: int
-#     request_token: str
-
-# class DisconnectIn(BaseModel):
-#     user_id: int
-
-# def upsert_connection_sync(session, user_id: int, access_token: str, refresh_token: str, expires_at: datetime):
-#     """
-#     Upsert into broker_connections using raw SQL to avoid model dependency.
-#     """
-#     sql = """
-#     INSERT INTO broker_connections (user_id, broker, access_token, refresh_token, expires_at, connected, updated_at)
-#     VALUES (:user_id, 'zerodha', :access_token, :refresh_token, :expires_at, true, now())
-#     ON CONFLICT (user_id, broker)
-#     DO UPDATE SET access_token = EXCLUDED.access_token,
-#                   refresh_token = EXCLUDED.refresh_token,
-#                   expires_at = EXCLUDED.expires_at,
-#                   connected = true,
-#                   updated_at = now();
-#     """
-#     session.execute(text(sql), {
-#         "user_id": user_id,
-#         "access_token": access_token,
-#         "refresh_token": refresh_token,
-#         "expires_at": expires_at,
-#     })
-#     session.commit()
-
-# @router.post("/api/brokers/zerodha/exchange")
-# async def exchange_token(payload: ExchangeIn):
-#     if not payload.request_token:
-#         raise HTTPException(status_code=400, detail="missing request_token")
-#     if not KITE_API_KEY or not KITE_API_SECRET:
-#         raise HTTPException(status_code=500, detail="Kite API keys not configured on server")
-
-#     # compute checksum per Kite docs
-#     checksum = hashlib.sha256((KITE_API_KEY + payload.request_token + KITE_API_SECRET).encode()).hexdigest()
-#     data = {"api_key": KITE_API_KEY, "request_token": payload.request_token, "checksum": checksum}
-
-#     async with httpx.AsyncClient(timeout=20.0) as client:
-#         resp = await client.post(KITE_SESSION_URL, data=data)
-#         if resp.status_code != 200:
-#             raise HTTPException(status_code=500, detail=f"Kite exchange failed: {resp.status_code} {resp.text}")
-
-#         j = resp.json()
-#         data_obj = j.get("data") or j
-#         access_token = data_obj.get("access_token")
-#         refresh_token = data_obj.get("refresh_token") or data_obj.get("public_token")
-#         expires_in = data_obj.get("expires_in") or 24 * 3600
-
-#         if not access_token:
-#             raise HTTPException(status_code=500, detail=f"Access token not present in Kite response: {j}")
-
-#         expires_at = datetime.utcnow() + timedelta(seconds=int(expires_in))
-
-#     # sync DB upsert using SQLAlchemy session
-#     session = SessionLocal()
-#     try:
-#         upsert_connection_sync(session, payload.user_id, access_token, refresh_token, expires_at)
-#     finally:
-#         session.close()
-
-#     return {"ok": True}
-
-# @router.get("/api/brokers/zerodha/status")
-# def status(user_id: int):
-#     session = SessionLocal()
-#     try:
-#         row = session.execute(text("""
-#             SELECT connected, expires_at FROM broker_connections
-#             WHERE user_id = :user_id AND broker = 'zerodha'
-#         """), {"user_id": user_id}).fetchone()
-#         if not row:
-#             return {"ok": True, "status": {"connected": False, "expires_at": None}}
-#         connected = bool(row[0])
-#         expires_at = row[1]
-#         if expires_at and expires_at < datetime.utcnow():
-#             session.execute(text("""
-#                 UPDATE broker_connections
-#                 SET connected = false, access_token = NULL, refresh_token = NULL, expires_at = NULL, updated_at = now()
-#                 WHERE user_id = :user_id AND broker = 'zerodha'
-#             """), {"user_id": user_id})
-#             session.commit()
-#             return {"ok": True, "status": {"connected": False, "expires_at": None}}
-#         return {"ok": True, "status": {"connected": connected, "expires_at": expires_at.isoformat() if expires_at else None}}
-#     finally:
-#         session.close()
-
-# @router.post("/api/brokers/zerodha/disconnect")
-# def disconnect(body: DisconnectIn):
-#     session = SessionLocal()
-#     try:
-#         session.execute(text("""
-#             UPDATE broker_connections
-#             SET connected = false, access_token = NULL, refresh_token = NULL, expires_at = NULL, updated_at = now()
-#             WHERE user_id = :user_id AND broker = 'zerodha'
-#         """), {"user_id": body.user_id})
-#         session.commit()
-#         return {"ok": True}
-#     finally:
-#         session.close()
-
-
 
 
 # app/api/broker_zerodha.py
+
+
 import os
 import hashlib
 import logging
@@ -138,8 +17,8 @@ from sqlalchemy import text
 # adjust import to your project: SessionLocal should be SQLAlchemy session factory
 from app.db import SessionLocal
 
-log = logging.getLogger(__name__)
-router = APIRouter()
+log = logging.getLogger("app.broker_zerodha_routes")
+router = APIRouter(prefix="/broker:zerodha", tags=["Broker • Zerodha"])
 
 # env / config
 KITE_API_KEY = os.getenv("KITE_API_KEY")
@@ -190,25 +69,32 @@ except Exception:
     _kite_lib_available = False
 
 
-@router.get("/api/brokers/zerodha/start")
-def start_login_url(redirect: Optional[str] = None):
-    """
-    Optional endpoint: returns Kite login URL for popup.
-    Only available if kiteconnect is installed and KITE_API_KEY is configured.
-    Frontend can open returned `url` in a popup.
-    """
+
+# redirect url start 
+
+
+@router.get("/start")
+def start_login_url():
     if not _kite_lib_available or not KITE_API_KEY:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not available (KiteConnect not configured).")
-    try:
-        kite = KiteConnect(api_key=KITE_API_KEY)
-        url = kite.login_url(redirect_url=redirect or KITE_REDIRECT_URL)
-        return {"ok": True, "url": url}
-    except Exception as e:
-        log.exception("start_login_url failed")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(
+            status_code=404,
+            detail="KiteConnect not configured"
+        )
+
+    kite = KiteConnect(api_key=KITE_API_KEY)
+
+    # ✅ SDK-supported call
+    return {
+        "ok": True,
+        "url": kite.login_url()
+    }
 
 
-@router.post("/api/brokers/zerodha/exchange")
+
+
+# excahnge 
+
+@router.post("/exchange")
 async def exchange_token(payload: ExchangeIn):
     """
     Exchange request_token (from frontend / callback) for access_token via Kite session API.
@@ -271,7 +157,11 @@ async def exchange_token(payload: ExchangeIn):
     return {"ok": True, "access_token_present": True, "expires_at": expires_at.isoformat()}
 
 
-@router.get("/api/brokers/zerodha/status")
+
+#zerodha user status 
+
+
+@router.get("/status")
 def status(user_id: int):
     """
     Return connection status for user_id.
@@ -319,7 +209,10 @@ def status(user_id: int):
         session.close()
 
 
-@router.post("/api/brokers/zerodha/disconnect")
+
+#zerodha disconnected by user or not  
+
+@router.post("/disconnect")
 def disconnect(body: DisconnectIn):
     """
     Disconnect broker for user (clears stored tokens).
@@ -343,3 +236,6 @@ def disconnect(body: DisconnectIn):
         raise HTTPException(status_code=500, detail="Failed to disconnect")
     finally:
         session.close()
+
+
+

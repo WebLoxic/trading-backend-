@@ -1,4 +1,7 @@
+
+
 # app/tasks/market_predictor.py
+
 import asyncio
 import logging
 import random

@@ -1,3 +1,6 @@
+
+#optimizer.py 
+
 def optimize(candles, strategy_fn, param_grid, backtest_fn):
     best = {"pnl": float("-inf"), "params": None}
 

@@ -1,3 +1,6 @@
+
+#macd_stratey.py 
+
 from typing import List, Optional
 
 def ema(values: List[float], period: int) -> Optional[float]:

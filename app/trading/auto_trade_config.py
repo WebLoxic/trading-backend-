@@ -1,0 +1,9 @@
+
+#auto_trade_config.py
+
+AUTO_TRADE_ENABLED = True
+
+MAX_TRADES_PER_DAY = 5
+DEFAULT_QUANTITY = 1
+
+ALLOWED_SIGNALS = ("BUY", "SELL")

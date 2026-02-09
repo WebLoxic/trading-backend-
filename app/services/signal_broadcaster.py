@@ -1,51 +1,67 @@
+
+
 # app/services/signal_broadcaster.py
 
-from typing import Set
-from fastapi import WebSocket
+"""
+signal_broadcaster.py
+---------------------
+In-memory pub/sub broadcaster for strategy signals.
+
+Responsibilities:
+- Register WS clients
+- Broadcast signal payloads
+- Clean subscribe / unsubscribe
+
+Used by:
+- StrategyRunner (producer)
+- ws_signals_routes.py (consumer)
+"""
+
 import asyncio
 import logging
+from typing import List
 
-log = logging.getLogger("signal_broadcaster")
+log = logging.getLogger("signal.broadcaster")
 
 
 class SignalBroadcaster:
-    """
-    Central WS broadcaster for strategy / signal events
-    """
-
     def __init__(self):
-        self._connections: Set[WebSocket] = set()
-        self._lock = asyncio.Lock()
+        self._subscribers: List[asyncio.Queue] = []
 
-    async def connect(self, websocket: WebSocket):
-        await websocket.accept()
-        async with self._lock:
-            self._connections.add(websocket)
-        log.info(f"📡 WS connected | total={len(self._connections)}")
+    async def subscribe(self) -> asyncio.Queue:
+        """
+        Register a new subscriber.
+        Returns an asyncio.Queue for this client.
+        """
+        q: asyncio.Queue = asyncio.Queue()
+        self._subscribers.append(q)
+        log.info("📡 Signal subscriber added | total=%d", len(self._subscribers))
+        return q
 
-    async def disconnect(self, websocket: WebSocket):
-        async with self._lock:
-            self._connections.discard(websocket)
-        log.info(f"❌ WS disconnected | total={len(self._connections)}")
+    def unsubscribe(self, q: asyncio.Queue):
+        """
+        Remove an existing subscriber.
+        """
+        if q in self._subscribers:
+            self._subscribers.remove(q)
+            log.info(
+                "📴 Signal subscriber removed | total=%d",
+                len(self._subscribers),
+            )
 
     async def broadcast(self, payload: dict):
         """
-        Send signal payload to all connected clients
+        Broadcast signal payload to all subscribers.
         """
-        async with self._lock:
-            dead = []
-            for ws in self._connections:
-                try:
-                    await ws.send_json(payload)
-                except Exception:
-                    dead.append(ws)
+        if not self._subscribers:
+            return
 
-            for ws in dead:
-                self._connections.discard(ws)
-
-        if payload:
-            log.debug(f"📢 Signal broadcasted to {len(self._connections)} clients")
+        for q in list(self._subscribers):
+            try:
+                q.put_nowait(payload)
+            except asyncio.QueueFull:
+                log.warning("⚠️ Subscriber queue full, dropping signal")
 
 
-# ✅ SINGLETON INSTANCE (IMPORTANT)
+# 🔥 SINGLETON (IMPORTANT)
 broadcaster = SignalBroadcaster()

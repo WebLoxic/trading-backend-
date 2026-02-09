@@ -1,28 +1,39 @@
-from sqlalchemy import Column, BigInteger, Text, Numeric, TIMESTAMP
-from sqlalchemy.sql import func
-from sqlalchemy import ForeignKey
-from app.core.database import Base
+
+#orders_models.py 
+
+from sqlalchemy import (
+    Column, Integer, String, DateTime, Float
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.sql import func, text
+from app.db import Base
+
 
 class Order(Base):
     __tablename__ = "orders"
-    id = Column(BigInteger, primary_key=True, index=True)
-    user_id = Column(BigInteger, ForeignKey("users.id"), nullable=False)
-    broker_account_id = Column(BigInteger, ForeignKey("broker_accounts.id"))
-    symbol = Column(Text, nullable=False)
-    side = Column(Text, nullable=False)
-    qty = Column(Numeric(18,6))
-    order_type = Column(Text)
-    price = Column(Numeric(18,6))
-    status = Column(Text, default="created")
-    external_order_id = Column(Text)
-    filled_qty = Column(Numeric(18,6), default=0)
-    avg_fill_price = Column(Numeric(18,6))
-    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    __table_args__ = {"extend_existing": True}
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, index=True)
+    symbol = Column(String(64), index=True)
+    side = Column(String(8))
+    qty = Column(Float)
+    price = Column(Float)
+    status = Column(String(32), index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
 
 class OrderEvent(Base):
     __tablename__ = "order_events"
-    id = Column(BigInteger, primary_key=True, index=True)
-    order_id = Column(BigInteger, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False)
-    event_type = Column(Text)
-    payload = Column(JSONB, server_default="{}")
-    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    __table_args__ = {"extend_existing": True}
+
+    id = Column(Integer, primary_key=True)
+    order_id = Column(Integer, index=True)
+    event = Column(String(64))
+
+    payload = Column(
+        JSONB,
+        server_default=text("'{}'::jsonb")   # ✅ FINAL FIX
+    )
+
+    created_at = Column(DateTime(timezone=True), server_default=func.now())

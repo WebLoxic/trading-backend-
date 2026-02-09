@@ -1,8 +1,12 @@
+
+#backtest_model.py 
+
 from sqlalchemy import Column, BigInteger, Text, TIMESTAMP
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.sql import func
 from sqlalchemy import ForeignKey
-from app.core.database import Base
+from app.db import Base
+
 
 class Backtest(Base):
     __tablename__ = "backtests"

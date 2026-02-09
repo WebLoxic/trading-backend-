@@ -1,8 +1,21 @@
+
+#broker_models.py 
+
 from sqlalchemy import Column, Text, BigInteger, TIMESTAMP
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.sql import func
 from sqlalchemy import ForeignKey
-from app.core.database import Base
+from app.db import Base
+from sqlalchemy import (
+    Column,
+    Text,
+    BigInteger,
+    Integer,
+    Float,
+    Boolean,
+    Date
+)
+
 
 class BrokerProvider(Base):
     __tablename__ = "broker_providers"
@@ -30,3 +43,17 @@ class BrokerToken(Base):
     expires_at = Column(TIMESTAMP(timezone=True))
     meta = Column(JSONB, server_default="{}")
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+
+# class Instrument(Base):
+#     __tablename__ = "instruments"
+
+#     instrument_token = Column(BigInteger, primary_key=True)
+#     tradingsymbol = Column(Text, index=True)
+#     exchange = Column(Text)
+#     segment = Column(Text)
+#     instrument_type = Column(Text)
+#     expiry = Column(Date, nullable=True)
+#     strike = Column(Float, nullable=True)
+#     lot_size = Column(Integer)
+#     tick_size = Column(Float)
+#     is_active = Column(Boolean, default=True)

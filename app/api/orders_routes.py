@@ -1,90 +1,393 @@
 
 
+# #orders_routes.py
+
+# from fastapi import APIRouter, HTTPException
+# from pydantic import BaseModel
+# from sqlalchemy import text
+# from decimal import Decimal
+# import logging
+# import os
+
+# from app.db import SessionLocal
+# from app.utils.trade_mode import get_trade_mode
+
+# from app.broker.paper_executor import place_order as paper_order
+# from app.broker.zerodha_executor import place_order as live_order
+# from app.kite_client import kite_client  # ✅ broker price source
+
+# # ---------------- LOG ----------------
+# log = logging.getLogger("orders")
+
+# router = APIRouter(prefix="/orders", tags=["Orders"])
+
+# # ---------------- OPTIONAL REDIS ----------------
+# REDIS_URL = os.getenv("REDIS_URL")
+# r = None
+# if REDIS_URL:
+#     try:
+#         import redis
+#         r = redis.Redis.from_url(REDIS_URL, decode_responses=True)
+#     except Exception:
+#         r = None
+
+
+# # =================================================
+# # REQUEST MODEL
+# # =================================================
+# class BuySellOrderRequest(BaseModel):
+#     user_id: int
+#     instrument_token: int
+#     symbol: str
+#     exchange: str
+#     quantity: int
+
+
+# # =================================================
+# # EXECUTOR SELECTOR
+# # =================================================
+# def get_executor():
+#     mode = get_trade_mode()   # PAPER / LIVE
+#     log.info("🧠 TRADE MODE = %s", mode)
+#     return live_order if mode == "LIVE" else paper_order
+
+
+# # =================================================
+# # 🔥 SAFE LTP FETCH (NO REDIS DEPENDENCY)
+# # =================================================
+# def get_live_ltp(token: int) -> Decimal:
+#     """
+#     Priority:
+#     1️⃣ Redis cache (if available)
+#     2️⃣ Zerodha broker quote (source of truth)
+#     """
+#     # 1️⃣ Redis cache (optional)
+#     if r:
+#         try:
+#             cached = r.get(f"ltp:{token}")
+#             if cached:
+#                 return Decimal(cached)
+#         except Exception:
+#             pass
+
+#     # 2️⃣ Broker fallback (REAL PRICE)
+#     try:
+#         kite = kite_client.get_user_kite(user_id=1)  # adjust user mapping later
+#         quote = kite.quote([token])
+#         q = list(quote.values())[0]
+#         return Decimal(str(q["last_price"]))
+#     except Exception as e:
+#         log.error("❌ LTP fetch failed from broker: %s", e)
+#         raise HTTPException(400, "Live price not available")
+
+
+# # =================================================
+# # BUY ORDER
+# # =================================================
+# @router.post("/buy")
+# def buy_order(req: BuySellOrderRequest):
+
+#     if req.quantity <= 0:
+#         raise HTTPException(400, "Quantity must be greater than 0")
+
+#     price = get_live_ltp(req.instrument_token)
+#     executor = get_executor()
+
+#     db = SessionLocal()
+#     try:
+#         result = executor(
+#             user_id=req.user_id,
+#             instrument_token=req.instrument_token,
+#             symbol=req.symbol,
+#             exchange=req.exchange,
+#             side="BUY",
+#             quantity=req.quantity,
+#             price=price,
+#         )
+
+#         if result.get("status") == "REJECTED":
+#             raise HTTPException(400, result.get("reason", "Order rejected"))
+
+#         db.execute(
+#             text("""
+#                 INSERT INTO order_executions
+#                 (user_id, instrument_token, symbol, exchange,
+#                  side, quantity, broker_order_id, average_price, status)
+#                 VALUES
+#                 (:uid, :token, :symbol, :exchange,
+#                  'BUY', :qty, :oid, :price, :status)
+#             """),
+#             {
+#                 "uid": req.user_id,
+#                 "token": req.instrument_token,
+#                 "symbol": req.symbol,
+#                 "exchange": req.exchange,
+#                 "qty": req.quantity,
+#                 "oid": result.get("order_id"),
+#                 "price": result["filled_price"],
+#                 "status": result["status"],
+#             }
+#         )
+
+#         db.commit()
+
+#         return {
+#             "status": "BUY_EXECUTED",
+#             "order_id": result.get("order_id"),
+#             "filled_price": float(result["filled_price"]),
+#         }
+
+#     finally:
+#         db.close()
+
+
+# # =================================================
+# # SELL ORDER
+# # =================================================
+# @router.post("/sell")
+# def sell_order(req: BuySellOrderRequest):
+
+#     if req.quantity <= 0:
+#         raise HTTPException(400, "Quantity must be greater than 0")
+
+#     price = get_live_ltp(req.instrument_token)
+#     executor = get_executor()
+
+#     db = SessionLocal()
+#     try:
+#         result = executor(
+#             user_id=req.user_id,
+#             instrument_token=req.instrument_token,
+#             symbol=req.symbol,
+#             exchange=req.exchange,
+#             side="SELL",
+#             quantity=req.quantity,
+#             price=price,
+#         )
+
+#         if result.get("status") == "REJECTED":
+#             raise HTTPException(400, result.get("reason", "Order rejected"))
+
+#         db.execute(
+#             text("""
+#                 INSERT INTO order_executions
+#                 (user_id, instrument_token, symbol, exchange,
+#                  side, quantity, broker_order_id, average_price, status)
+#                 VALUES
+#                 (:uid, :token, :symbol, :exchange,
+#                  'SELL', :qty, :oid, :price, :status)
+#             """),
+#             {
+#                 "uid": req.user_id,
+#                 "token": req.instrument_token,
+#                 "symbol": req.symbol,
+#                 "exchange": req.exchange,
+#                 "qty": req.quantity,
+#                 "oid": result.get("order_id"),
+#                 "price": result["filled_price"],
+#                 "status": result["status"],
+#             }
+#         )
+
+#         db.commit()
+
+#         return {
+#             "status": "SELL_EXECUTED",
+#             "order_id": result.get("order_id"),
+#             "filled_price": float(result["filled_price"]),
+#         }
+
+#     finally:
+#         db.close()
+
+
+
+
+
+
+
+# orders_routes.py
+
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 from sqlalchemy import text
 from decimal import Decimal
-import redis, json, time
+import logging
+import os
+from typing import Optional
+
 from app.db import SessionLocal
-from app.settings import TRADE_MODE
+from app.utils.trade_mode import get_trade_mode
 
-# Broker executors
-if TRADE_MODE == "LIVE":
-    from app.broker.zerodha_executor import place_order
-else:
-    from app.broker.paper_executor import place_order
+from app.broker.paper_executor import place_order as paper_order
+from app.broker.zerodha_executor import place_order as live_order
+from app.kite_client import kite_client  # broker price source
 
+# ---------------- LOG ----------------
+log = logging.getLogger("orders")
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
 
-# Redis (live ticks)
-r = redis.Redis(host="localhost", port=6379, decode_responses=True)
+# ---------------- OPTIONAL REDIS ----------------
+REDIS_URL = os.getenv("REDIS_URL")
+r = None
+if REDIS_URL:
+    try:
+        import redis
+        r = redis.Redis.from_url(REDIS_URL, decode_responses=True)
+    except Exception:
+        r = None
 
 
-# -------------------------------------------------
-# 🔹 MANUAL BUY ORDER
-# -------------------------------------------------
-@router.post("/buy")
-def manual_buy(
-    user_id: int,
-    instrument_token: int,
-    symbol: str,
-    exchange: str,
-    quantity: int,
-):
-    if quantity <= 0:
-        raise HTTPException(400, "Quantity must be > 0")
+# =================================================
+# REQUEST MODEL
+# =================================================
+class BuySellOrderRequest(BaseModel):
+    user_id: int
+    instrument_token: int
+    symbol: str
+    exchange: str
+    quantity: int
 
-    tick = r.get(f"tick:{instrument_token}")
-    if not tick:
+    # OPTIONAL
+    stoploss: Optional[float] = None
+    target: Optional[float] = None
+
+
+# =================================================
+# EXECUTOR SELECTOR
+# =================================================
+def get_executor():
+    mode = get_trade_mode()   # PAPER / LIVE
+    log.info("🧠 TRADE MODE = %s", mode)
+    return live_order if mode == "LIVE" else paper_order
+
+
+# =================================================
+# 🔥 SAFE LTP FETCH (REALTIME PRICE)
+# =================================================
+def get_live_ltp(token: int) -> Decimal:
+    """
+    Priority:
+    1️⃣ Redis cache (if available)
+    2️⃣ Zerodha broker quote (source of truth)
+    """
+    # 1️⃣ Redis
+    if r:
+        try:
+            cached = r.get(f"ltp:{token}")
+            if cached:
+                return Decimal(cached)
+        except Exception:
+            pass
+
+    # 2️⃣ Broker
+    try:
+        kite = kite_client.get_user_kite(user_id=1)  # map user properly later
+        quote = kite.quote([token])
+        q = list(quote.values())[0]
+        return Decimal(str(q["last_price"]))
+    except Exception as e:
+        log.error("❌ LTP fetch failed: %s", e)
         raise HTTPException(400, "Live price not available")
 
-    tick = json.loads(tick)
-    ltp = Decimal(str(tick.get("ltp") or tick.get("last_price")))
 
+# =================================================
+# 🔐 SL / TP VALIDATION
+# =================================================
+def validate_sl_tp(side: str, entry_price: Decimal, sl, tp):
+    if side == "BUY":
+        if sl is not None and Decimal(str(sl)) >= entry_price:
+            raise HTTPException(400, "SL must be below entry price for BUY")
+        if tp is not None and Decimal(str(tp)) <= entry_price:
+            raise HTTPException(400, "Target must be above entry price for BUY")
+
+    if side == "SELL":
+        if sl is not None and Decimal(str(sl)) <= entry_price:
+            raise HTTPException(400, "SL must be above entry price for SELL")
+        if tp is not None and Decimal(str(tp)) >= entry_price:
+            raise HTTPException(400, "Target must be below entry price for SELL")
+
+
+# =================================================
+# BUY ORDER
+# =================================================
+@router.post("/buy")
+def buy_order(req: BuySellOrderRequest):
+
+    if req.quantity <= 0:
+        raise HTTPException(400, "Quantity must be greater than 0")
+
+    entry_price = get_live_ltp(req.instrument_token)
+    validate_sl_tp("BUY", entry_price, req.stoploss, req.target)
+
+    executor = get_executor()
     db = SessionLocal()
+
     try:
-        # Place order (paper / live)
-        result = place_order(
-            token=instrument_token,
-            symbol=symbol,
-            exchange=exchange,
+        # 1️⃣ MAIN ENTRY ORDER
+        result = executor(
+            user_id=req.user_id,
+            instrument_token=req.instrument_token,
+            symbol=req.symbol,
+            exchange=req.exchange,
             side="BUY",
-            qty=quantity,
-            price=ltp,
+            quantity=req.quantity,
+            price=entry_price,
         )
 
-        if result["status"] != "COMPLETE":
-            raise HTTPException(400, "Order failed")
+        if result.get("status") == "REJECTED":
+            raise HTTPException(400, result.get("reason", "Order rejected"))
 
-        fill_price = Decimal(str(result["filled_price"]))
+        broker_order_id = result.get("order_id")
+        filled_price = Decimal(str(result["filled_price"]))
 
-        # Upsert position
+        # 2️⃣ OPTIONAL SL (SELL SL-M)
+        if req.stoploss is not None:
+            live_order(
+                user_id=req.user_id,
+                instrument_token=req.instrument_token,
+                symbol=req.symbol,
+                exchange=req.exchange,
+                side="SELL",
+                quantity=req.quantity,
+                price=req.stoploss,
+                order_type="SL-M",
+                trigger_price=req.stoploss,
+            )
+
+        # 3️⃣ OPTIONAL TARGET (SELL LIMIT)
+        if req.target is not None:
+            live_order(
+                user_id=req.user_id,
+                instrument_token=req.instrument_token,
+                symbol=req.symbol,
+                exchange=req.exchange,
+                side="SELL",
+                quantity=req.quantity,
+                price=req.target,
+                order_type="LIMIT",
+            )
+
+        # 4️⃣ DB LOG
         db.execute(
             text("""
-                INSERT INTO positions (
-                    user_id, instrument_token, symbol, exchange,
-                    quantity, avg_price, status, opened_at
-                )
-                VALUES (
-                    :uid, :token, :symbol, :exchange,
-                    :qty, :price, 'OPEN', now()
-                )
-                ON CONFLICT (user_id, instrument_token)
-                DO UPDATE SET
-                    avg_price = (
-                        (positions.avg_price * positions.quantity + :price * :qty)
-                        / (positions.quantity + :qty)
-                    ),
-                    quantity = positions.quantity + :qty,
-                    updated_at = now()
+                INSERT INTO order_executions
+                (user_id, instrument_token, symbol, exchange,
+                 side, quantity, broker_order_id, average_price, status)
+                VALUES
+                (:uid, :token, :symbol, :exchange,
+                 'BUY', :qty, :oid, :price, :status)
             """),
             {
-                "uid": user_id,
-                "token": instrument_token,
-                "symbol": symbol,
-                "exchange": exchange,
-                "qty": quantity,
-                "price": fill_price,
+                "uid": req.user_id,
+                "token": req.instrument_token,
+                "symbol": req.symbol,
+                "exchange": req.exchange,
+                "qty": req.quantity,
+                "oid": broker_order_id,
+                "price": filled_price,
+                "status": result["status"],
             }
         )
 
@@ -92,179 +395,95 @@ def manual_buy(
 
         return {
             "status": "BUY_EXECUTED",
-            "symbol": symbol,
-            "quantity": quantity,
-            "price": float(fill_price),
-            "amount": float(fill_price * quantity),
+            "order_id": broker_order_id,
+            "filled_price": float(filled_price),
+            "stoploss": req.stoploss,
+            "target": req.target,
         }
 
     finally:
         db.close()
 
 
-# -------------------------------------------------
-# 🔹 SELL PREVIEW (P/L BEFORE SELL)
-# -------------------------------------------------
-@router.post("/preview-sell")
-def preview_sell(
-    user_id: int,
-    instrument_token: int,
-    quantity: int,
-):
-    db = SessionLocal()
-    try:
-        pos = db.execute(
-            text("""
-                SELECT quantity, avg_price
-                FROM positions
-                WHERE user_id = :uid
-                  AND instrument_token = :token
-                  AND status = 'OPEN'
-            """),
-            {"uid": user_id, "token": instrument_token}
-        ).fetchone()
-
-        if not pos:
-            raise HTTPException(400, "No open position found")
-
-        available_qty, avg_price = pos
-
-        if quantity > available_qty:
-            raise HTTPException(400, "Sell quantity exceeds holding")
-
-        tick = r.get(f"tick:{instrument_token}")
-        if not tick:
-            raise HTTPException(400, "Live price not available")
-
-        tick = json.loads(tick)
-        ltp = Decimal(str(tick.get("ltp") or tick.get("last_price")))
-        avg_price = Decimal(str(avg_price))
-        quantity = Decimal(str(quantity))
-
-        pnl = (ltp - avg_price) * quantity
-        pnl_pct = ((ltp - avg_price) / avg_price) * 100
-
-        return {
-            "instrument_token": instrument_token,
-            "sell_qty": int(quantity),
-            "avg_buy_price": float(avg_price),
-            "current_price": float(ltp),
-            "expected_pnl": float(pnl),
-            "pnl_percent": float(round(pnl_pct, 2)),
-            "status": "PROFIT" if pnl > 0 else "LOSS",
-        }
-
-    finally:
-        db.close()
-
-
-# -------------------------------------------------
-# 🔹 CONFIRM SELL (ACTUAL EXECUTION)
-# -------------------------------------------------
+# =================================================
+# SELL ORDER
+# =================================================
 @router.post("/sell")
-def confirm_sell(
-    user_id: int,
-    instrument_token: int,
-    symbol: str,
-    exchange: str,
-    quantity: int,
-):
+def sell_order(req: BuySellOrderRequest):
+
+    if req.quantity <= 0:
+        raise HTTPException(400, "Quantity must be greater than 0")
+
+    entry_price = get_live_ltp(req.instrument_token)
+    validate_sl_tp("SELL", entry_price, req.stoploss, req.target)
+
+    executor = get_executor()
     db = SessionLocal()
+
     try:
-        pos = db.execute(
-            text("""
-                SELECT id, quantity, avg_price, opened_at
-                FROM positions
-                WHERE user_id = :uid
-                  AND instrument_token = :token
-                  AND status = 'OPEN'
-            """),
-            {"uid": user_id, "token": instrument_token}
-        ).fetchone()
-
-        if not pos:
-            raise HTTPException(400, "No open position")
-
-        pos_id, available_qty, avg_price, entry_time = pos
-
-        if quantity > available_qty:
-            raise HTTPException(400, "Sell quantity exceeds holding")
-
-        tick = r.get(f"tick:{instrument_token}")
-        if not tick:
-            raise HTTPException(400, "Live price not available")
-
-        tick = json.loads(tick)
-        ltp = Decimal(str(tick.get("ltp") or tick.get("last_price")))
-
-        # Place SELL order
-        result = place_order(
-            token=instrument_token,
-            symbol=symbol,
-            exchange=exchange,
+        # 1️⃣ MAIN ENTRY ORDER
+        result = executor(
+            user_id=req.user_id,
+            instrument_token=req.instrument_token,
+            symbol=req.symbol,
+            exchange=req.exchange,
             side="SELL",
-            qty=quantity,
-            price=ltp,
+            quantity=req.quantity,
+            price=entry_price,
         )
 
-        if result["status"] != "COMPLETE":
-            raise HTTPException(400, "Sell order failed")
+        if result.get("status") == "REJECTED":
+            raise HTTPException(400, result.get("reason", "Order rejected"))
 
-        fill_price = Decimal(str(result["filled_price"]))
+        broker_order_id = result.get("order_id")
+        filled_price = Decimal(str(result["filled_price"]))
 
-        realized_pnl = (fill_price - Decimal(avg_price)) * Decimal(quantity)
-        pnl_pct = ((fill_price - Decimal(avg_price)) / Decimal(avg_price)) * 100
+        # 2️⃣ OPTIONAL SL (BUY SL-M)
+        if req.stoploss is not None:
+            live_order(
+                user_id=req.user_id,
+                instrument_token=req.instrument_token,
+                symbol=req.symbol,
+                exchange=req.exchange,
+                side="BUY",
+                quantity=req.quantity,
+                price=req.stoploss,
+                order_type="SL-M",
+                trigger_price=req.stoploss,
+            )
 
-        # Update position
-        new_qty = available_qty - quantity
-        new_status = "CLOSED" if new_qty == 0 else "OPEN"
+        # 3️⃣ OPTIONAL TARGET (BUY LIMIT)
+        if req.target is not None:
+            live_order(
+                user_id=req.user_id,
+                instrument_token=req.instrument_token,
+                symbol=req.symbol,
+                exchange=req.exchange,
+                side="BUY",
+                quantity=req.quantity,
+                price=req.target,
+                order_type="LIMIT",
+            )
 
+        # 4️⃣ DB LOG
         db.execute(
             text("""
-                UPDATE positions
-                SET quantity = :q,
-                    status = :status,
-                    updated_at = now()
-                WHERE id = :id
-            """),
-            {"q": new_qty, "status": new_status, "id": pos_id}
-        )
-
-        # Insert trade history
-        db.execute(
-            text("""
-                INSERT INTO trade_history (
-                    user_id,
-                    instrument_token, symbol, exchange,
-                    side,
-                    entry_price, exit_price,
-                    quantity,
-                    realized_pnl, pnl_percent,
-                    entry_time, exit_time,
-                    exit_reason
-                )
-                VALUES (
-                    :uid,
-                    :token, :symbol, :exchange,
-                    'SELL',
-                    :entry_price, :exit_price,
-                    :qty,
-                    :pnl, :pnl_pct,
-                    :entry_time, now(),
-                    'MANUAL_SELL'
-                )
+                INSERT INTO order_executions
+                (user_id, instrument_token, symbol, exchange,
+                 side, quantity, broker_order_id, average_price, status)
+                VALUES
+                (:uid, :token, :symbol, :exchange,
+                 'SELL', :qty, :oid, :price, :status)
             """),
             {
-                "uid": user_id,
-                "token": instrument_token,
-                "symbol": symbol,
-                "exchange": exchange,
-                "entry_price": avg_price,
-                "exit_price": fill_price,
-                "qty": quantity,
-                "pnl": realized_pnl,
-                "pnl_pct": pnl_pct,
-                "entry_time": entry_time,
+                "uid": req.user_id,
+                "token": req.instrument_token,
+                "symbol": req.symbol,
+                "exchange": req.exchange,
+                "qty": req.quantity,
+                "oid": broker_order_id,
+                "price": filled_price,
+                "status": result["status"],
             }
         )
 
@@ -272,40 +491,11 @@ def confirm_sell(
 
         return {
             "status": "SELL_EXECUTED",
-            "symbol": symbol,
-            "quantity": quantity,
-            "exit_price": float(fill_price),
-            "realized_pnl": float(realized_pnl),
+            "order_id": broker_order_id,
+            "filled_price": float(filled_price),
+            "stoploss": req.stoploss,
+            "target": req.target,
         }
-
-    finally:
-        db.close()
-
-
-# -------------------------------------------------
-# 🔹 USER TRADE HISTORY
-# -------------------------------------------------
-@router.get("/history")
-def trade_history(user_id: int):
-    db = SessionLocal()
-    try:
-        rows = db.execute(
-            text("""
-                SELECT
-                    instrument_token, symbol, exchange,
-                    side, quantity,
-                    entry_price, exit_price,
-                    realized_pnl, pnl_percent,
-                    entry_time, exit_time
-                FROM trade_history
-                WHERE user_id = :uid
-                ORDER BY exit_time DESC
-                LIMIT 100
-            """),
-            {"uid": user_id}
-        ).fetchall()
-
-        return [dict(r) for r in rows]
 
     finally:
         db.close()

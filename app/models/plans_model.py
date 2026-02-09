@@ -1,6 +1,10 @@
+
+#plans_models.py 
+
 from sqlalchemy import Column, Text, Numeric, Boolean, TIMESTAMP
 from sqlalchemy.dialects.postgresql import JSONB
-from app.core.database import Base
+from app.db import Base
+
 
 class Plan(Base):
     __tablename__ = "plans"
@@ -16,3 +20,4 @@ class Plan(Base):
     refund_policy = Column(Text)
     highlight = Column(Boolean, default=False)
     created_at = Column(TIMESTAMP(timezone=True), server_default="now()")
+

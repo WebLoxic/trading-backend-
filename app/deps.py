@@ -1,37 +1,7 @@
-# # src/backend/deps.py
-# from typing import Generator, Optional
-# from sqlalchemy import create_engine
-# from sqlalchemy.orm import sessionmaker, Session
-# import os
-# from fastapi import Depends, HTTPException, status, Header
-
-# DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./dev.db")  # change for prod
-
-# engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {})
-# SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-# def get_db() -> Generator[Session, None, None]:
-#     db = SessionLocal()
-#     try:
-#         yield db
-#     finally:
-#         db.close()
-
-# # Simple admin key auth (replace with real JWT/session)
-# ADMIN_API_KEY = os.getenv("ADMIN_API_KEY", "changeme_admin_key")
-
-# def require_admin(x_api_key: Optional[str] = Header(None)):
-#     if not x_api_key or x_api_key != ADMIN_API_KEY:
-#         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Admin auth required")
-#     return True
-
-
-
-
-
 
 
 # app/deps.py
+
 from typing import Generator, Optional, Dict, Any
 
 from fastapi import Depends, HTTPException, status, Header
@@ -40,7 +10,8 @@ from sqlalchemy import text
 import os
 
 from app.db import SessionLocal
-from app.main import get_current_user_row
+from app.core.security import get_current_user_row
+
 
 
 # ======================================================

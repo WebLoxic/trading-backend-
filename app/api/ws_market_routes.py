@@ -1,20 +1,5 @@
-# from fastapi import WebSocket, APIRouter
-# import redis, json, asyncio
 
-# router = APIRouter()
-# r = redis.Redis(decode_responses=True)
-
-# @router.websocket("/ws/market")
-# async def market_ws(ws: WebSocket):
-#     await ws.accept()
-#     while True:
-#         tick = r.get("tick:256265")
-#         if tick:
-#             await ws.send_json(json.loads(tick))
-#         await asyncio.sleep(1)
-
-
-
+#ws_market_routes.py 
 
 from fastapi import WebSocket, APIRouter, Query
 import redis, json, asyncio

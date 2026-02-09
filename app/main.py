@@ -9,314 +9,23 @@ warnings.filterwarnings(
 
 
 
-
-# # app/main.py
-# import os
-# import time
-# import uuid
-# import random
-# import asyncio
-# import logging
-# from datetime import datetime, timedelta
-# from typing import Dict, Any, Optional
-
-# from dotenv import load_dotenv
-# import uvicorn
-
-# # =====================================================
-# # ENV + LOGGING
-# # =====================================================
-# load_dotenv()
-
-# logging.basicConfig(
-#     level=os.getenv("LOG_LEVEL", "INFO").upper(),
-#     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-# )
-# log = logging.getLogger("app.main")
-
-# # =====================================================
-# # FASTAPI CORE
-# # =====================================================
-# from fastapi import (
-#     FastAPI, Depends, HTTPException,
-#     WebSocket, WebSocketDisconnect
-# )
-# from fastapi.middleware.cors import CORSMiddleware
-# from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
-# from starlette.middleware.sessions import SessionMiddleware
-
-# from jose import jwt, JWTError
-# from passlib.context import CryptContext
-# from pydantic import BaseModel
-
-# from sqlalchemy import text
-# from app.db import SessionLocal, init_db
-
-# # =====================================================
-# # ZERODHA / MARKET IMPORTS
-# # =====================================================
-# from app.market_ws import MarketWebSocket
-# from app.subscription_manager import SubscriptionManager
-# from app.market_broadcaster import MarketBroadcaster
-# from app.kite_client import kite_client
-
-# # =====================================================
-# # CREATE APP
-# # =====================================================
-# app = FastAPI(
-#     title="QuantX Algo Trading Backend",
-#     version="2.0.0",
-#     docs_url="/docs",
-#     redoc_url="/redoc",
-# )
-
-# # =====================================================
-# # MIDDLEWARE
-# # =====================================================
-# SESSION_SECRET = os.getenv("SESSION_SECRET", "change_this")
-# app.add_middleware(SessionMiddleware, secret_key=SESSION_SECRET)
-
-# FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
-# allowed_origins = [
-#     FRONTEND_URL,
-#     "http://localhost:5173",
-#     "http://127.0.0.1:5173",
-#     "http://localhost:3000",
-# ]
-
-# if os.getenv("CORS_ALLOW_ALL", "false").lower() in ("1", "true", "yes"):
-#     allowed_origins = ["*"]
-
-# app.add_middleware(
-#     CORSMiddleware,
-#     allow_origins=allowed_origins,
-#     allow_credentials=True,
-#     allow_methods=["*"],
-#     allow_headers=["*"],
-# )
-
-# # =====================================================
-# # AUTH / JWT
-# # =====================================================
-# SECRET_KEY = os.getenv("JWT_SECRET", "super_secret_key")
-# ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
-# ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", 60))
-
-# pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-# oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/token")
-
-
-# def create_access_token(user_id: int, email: str) -> str:
-#     expire = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-#     payload = {"sub": email, "uid": user_id, "exp": expire}
-#     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
-
-
-# def verify_password(plain: str, hashed: str) -> bool:
-#     return pwd_context.verify(plain, hashed)
-
-
-# def get_current_user_row(token: str = Depends(oauth2_scheme)) -> Dict[str, Any]:
-#     try:
-#         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-#     except JWTError:
-#         raise HTTPException(401, "Invalid token")
-
-#     uid = payload.get("uid")
-#     if not uid:
-#         raise HTTPException(401, "Invalid token")
-
-#     db = SessionLocal()
-#     try:
-#         row = db.execute(
-#             text("""
-#                 SELECT id,email,full_name,is_active,is_superuser,created_at
-#                 FROM users WHERE id=:uid LIMIT 1
-#             """),
-#             {"uid": uid},
-#         ).first()
-
-#         if not row:
-#             raise HTTPException(401, "User not found")
-
-#         return dict(row._mapping)
-#     finally:
-#         db.close()
-
-# # =====================================================
-# # TOKEN LOGIN
-# # =====================================================
-# class Token(BaseModel):
-#     access_token: str
-#     token_type: str = "bearer"
-
-
-# @app.post("/token", response_model=Token)
-# def token_login(form: OAuth2PasswordRequestForm = Depends()):
-#     db = SessionLocal()
-#     try:
-#         row = db.execute(
-#             text("SELECT id,email,hashed_password FROM users WHERE email=:e"),
-#             {"e": form.username},
-#         ).first()
-
-#         if not row or not verify_password(form.password, row.hashed_password):
-#             raise HTTPException(401, "Invalid credentials")
-
-#         token = create_access_token(row.id, row.email)
-#         return {"access_token": token, "token_type": "bearer"}
-#     finally:
-#         db.close()
-
-# # =====================================================
-# # API ROUTES
-# # =====================================================
-# from app.api import router as api_router
-# app.include_router(api_router, prefix="/api")
-
-# # =====================================================
-# # SIGNAL BROADCASTER (UNCHANGED)
-# # =====================================================
-# class SignalBroadcaster:
-#     def __init__(self):
-#         self.queue = asyncio.Queue()
-#         self.latest = None
-
-#     async def push(self, signal: Dict[str, Any]):
-#         signal.setdefault("id", str(uuid.uuid4()))
-#         signal.setdefault("timestamp", datetime.utcnow().isoformat())
-#         self.latest = signal
-#         await self.queue.put(signal)
-
-#     async def get(self):
-#         return await self.queue.get()
-
-
-# signal_broadcaster = SignalBroadcaster()
-
-# # =====================================================
-# # MARKET WS GLOBAL OBJECTS (IMPORTANT)
-# # =====================================================
-# market_ws: Optional[MarketWebSocket] = None
-# subscription_manager: Optional[SubscriptionManager] = None
-# market_broadcaster = MarketBroadcaster()
-
-# # =====================================================
-# # WEBSOCKETS
-# # =====================================================
-# @app.websocket("/ws/signals")
-# async def ws_signals(ws: WebSocket):
-#     await ws.accept()
-#     try:
-#         while True:
-#             sig = await signal_broadcaster.get()
-#             await ws.send_json(sig)
-#     except WebSocketDisconnect:
-#         pass
-
-
-
-# # 🔥 REAL ZERODHA MARKET WS (TOKEN BASED)
-
-# @app.websocket("/ws/market/{instrument_token}")
-# async def ws_market_live(ws: WebSocket, instrument_token: int):
-#     await ws.accept()
-
-#     await market_broadcaster.connect(instrument_token, ws)
-#     market_ws.subscribe(instrument_token)
-
-#     try:
-#         while True:
-#             await ws.receive_text()  # keep alive
-#     except WebSocketDisconnect:
-#         pass
-#     finally:
-#         await market_broadcaster.disconnect(instrument_token, ws)
-#         market_ws.unsubscribe(instrument_token)
-
-# # =====================================================
-# # SYSTEM / DEBUG
-# # =====================================================
-# @app.get("/__routes")
-# def list_all_routes():
-#     return [{"path": r.path, "methods": list(getattr(r, "methods", []))}
-#             for r in app.router.routes]
-
-
-# @app.get("/health")
-# def health():
-#     return {
-#         "status": "OK",
-#         "trading": "ENABLED",
-#         "time": int(time.time()),
-#     }
-
-# # =====================================================
-# # STARTUP / SHUTDOWN
-# # =====================================================
-# @app.on_event("startup")
-# async def startup_core():
-#     init_db()
-#     log.info("✅ QuantX Backend Core Started")
-
-
-
-# @app.on_event("startup")
-# async def startup_market_ws():
-#     global market_ws
-
-#     loop = asyncio.get_running_loop()
-
-#     kite = kite_client.get_user_kite(user_id=1)
-
-#     market_ws = MarketWebSocket(
-#         api_key=kite.api_key,
-#         access_token=kite.access_token,
-#         broadcaster=market_broadcaster,
-#         loop=loop
-#     )
-
-#     market_ws.start()
-
-#     subscription_manager = SubscriptionManager(market_ws)
-#     log.info("🟢 Zerodha Market WS + Broadcaster started")
-
-
-
-# @app.on_event("shutdown")
-# async def shutdown():
-#     log.info("🛑 QuantX Backend Stopped")
-
-# # =====================================================
-# # ENTRYPOINT
-# # =====================================================
-# if __name__ == "__main__":
-#     uvicorn.run(
-#         "app.main:app",
-#         host="0.0.0.0",
-#         port=int(os.getenv("PORT", 8000)),
-#         reload=True,
-#     )
-
-
-
-
-
-
-
+# =====================================================
 # app/main.py
+# =====================================================
 
 import os
+import sys
 import time
-import uuid
 import asyncio
 import logging
+import threading
+import subprocess
 from datetime import datetime, timedelta
-from typing import Dict, Any, Optional
+from typing import Optional
 
 from dotenv import load_dotenv
+from app.db.redis_client import redis_client
 import uvicorn
-import redis
 
 # =====================================================
 # ENV + LOGGING
@@ -332,28 +41,51 @@ log = logging.getLogger("app.main")
 # =====================================================
 # FASTAPI CORE
 # =====================================================
-from fastapi import (
-    FastAPI, Depends, HTTPException,
-    WebSocket, WebSocketDisconnect
-)
+from fastapi import FastAPI, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from starlette.middleware.sessions import SessionMiddleware
 
-from jose import jwt, JWTError
+from jose import jwt
 from passlib.context import CryptContext
 from pydantic import BaseModel
-
 from sqlalchemy import text
+
 from app.db import SessionLocal, init_db
 
 # =====================================================
-# ZERODHA / MARKET IMPORTS
+# INDICATOR RUNNER (THREAD)
+# =====================================================
+from app.services.indicator_runner import run_indicator_engine
+
+# =====================================================
+# MARKET / ZERODHA
 # =====================================================
 from app.market_ws import MarketWebSocket
 from app.subscription_manager import SubscriptionManager
 from app.market_broadcaster import MarketBroadcaster
 from app.kite_client import kite_client
+
+# =====================================================
+# ACCOUNT SYNC
+# =====================================================
+from app.services.orders_sync import OrdersSyncService
+from app.services.positions_sync import PositionsSyncService
+from app.services.funds_sync import FundsSyncService
+
+# =====================================================
+# WS BROADCASTERS
+# =====================================================
+from app.api.orders_ws_routes import order_broadcaster
+from app.api.positions_ws_routes import position_broadcaster
+from app.api.funds_ws_routes import funds_broadcaster
+
+# =====================================================
+# STRATEGY / CACHE / GUARDS
+# =====================================================
+from app.strategy.engine import StrategyEngine
+from app.services.market_cache import market_cache
+from app.guards.kill_switch import kill_switch
 
 # =====================================================
 # CREATE APP
@@ -365,41 +97,33 @@ app = FastAPI(
     redoc_url="/redoc",
 )
 
+strategy_engine = StrategyEngine(version="v1.0")
+
 # =====================================================
 # MIDDLEWARE
 # =====================================================
-SESSION_SECRET = os.getenv("SESSION_SECRET", "change_this")
-app.add_middleware(SessionMiddleware, secret_key=SESSION_SECRET)
-
-FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
-allowed_origins = [
-    FRONTEND_URL,
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:3000",
-    "http://localhost:8081",
-]
-
-if os.getenv("CORS_ALLOW_ALL", "false").lower() in ("1", "true", "yes"):
-    allowed_origins = ["*"]
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=os.getenv("SESSION_SECRET", "change_this"),
+)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=allowed_origins,
+    allow_origins=["http://localhost:5173"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 # =====================================================
-# AUTH / JWT
+# AUTH
 # =====================================================
 SECRET_KEY = os.getenv("JWT_SECRET", "super_secret_key")
-ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
-ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", 60))
+ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = 60
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/token")
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 
 
 def create_access_token(user_id: int, email: str) -> str:
@@ -412,36 +136,6 @@ def verify_password(plain: str, hashed: str) -> bool:
     return pwd_context.verify(plain, hashed)
 
 
-def get_current_user_row(token: str = Depends(oauth2_scheme)) -> Dict[str, Any]:
-    try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-    except JWTError:
-        raise HTTPException(401, "Invalid token")
-
-    uid = payload.get("uid")
-    if not uid:
-        raise HTTPException(401, "Invalid token")
-
-    db = SessionLocal()
-    try:
-        row = db.execute(
-            text("""
-                SELECT id,email,full_name,is_active,is_superuser,created_at
-                FROM users WHERE id=:uid LIMIT 1
-            """),
-            {"uid": uid},
-        ).first()
-
-        if not row:
-            raise HTTPException(401, "User not found")
-
-        return dict(row._mapping)
-    finally:
-        db.close()
-
-# =====================================================
-# TOKEN LOGIN
-# =====================================================
 class Token(BaseModel):
     access_token: str
     token_type: str = "bearer"
@@ -465,68 +159,43 @@ def token_login(form: OAuth2PasswordRequestForm = Depends()):
         db.close()
 
 # =====================================================
-# API ROUTES (UNCHANGED)
+# API ROUTES
 # =====================================================
 from app.api import router as api_router
 app.include_router(api_router, prefix="/api")
 
-# =====================================================
-# LIVE CANDLE WS ROUTES (IMPORTANT)
-# =====================================================
 from app.api.live_candle_ws_routes import router as live_candle_ws_router
 app.include_router(live_candle_ws_router)
 
-# =====================================================
-# SIGNAL BROADCASTER (UNCHANGED)
-# =====================================================
-class SignalBroadcaster:
-    def __init__(self):
-        self.queue = asyncio.Queue()
-        self.latest = None
 
-    async def push(self, signal: Dict[str, Any]):
-        signal.setdefault("id", str(uuid.uuid4()))
-        signal.setdefault("timestamp", datetime.utcnow().isoformat())
-        self.latest = signal
-        await self.queue.put(signal)
-
-    async def get(self):
-        return await self.queue.get()
-
-
-signal_broadcaster = SignalBroadcaster()
 
 # =====================================================
-# MARKET WS GLOBAL OBJECTS
+# GLOBAL MARKET OBJECTS
 # =====================================================
 market_ws: Optional[MarketWebSocket] = None
 subscription_manager: Optional[SubscriptionManager] = None
 market_broadcaster = MarketBroadcaster()
 
-# 🔥 REDIS CLIENT (FIXED ROOT CAUSE)
-redis_client = redis.Redis(
-    host=os.getenv("REDIS_HOST", "localhost"),
-    port=int(os.getenv("REDIS_PORT", 6379)),
-    decode_responses=True,
-)
+# =====================================================
+# HEALTH
+# =====================================================
+@app.get("/health")
+def health():
+    return {
+        "status": "OK",
+        "market_ws": market_ws is not None,
+        "strategy_engine": "READY",
+        "kill_switch": kill_switch.is_active(),
+        "time": int(time.time()),
+    }
 
 # =====================================================
-# WEBSOCKETS
+# MARKET WEBSOCKET
 # =====================================================
-@app.websocket("/ws/signals")
-async def ws_signals(ws: WebSocket):
-    await ws.accept()
-    try:
-        while True:
-            sig = await signal_broadcaster.get()
-            await ws.send_json(sig)
-    except WebSocketDisconnect:
-        pass
-
-
 @app.websocket("/ws/market/{instrument_token}")
-async def ws_market_live(ws: WebSocket, instrument_token: int):
+async def ws_market(ws: WebSocket, instrument_token: int):
     await ws.accept()
+    log.info(f"🟢 Market WS connected | token={instrument_token}")
 
     await market_broadcaster.connect(instrument_token, ws)
     market_ws.subscribe(instrument_token)
@@ -539,33 +208,63 @@ async def ws_market_live(ws: WebSocket, instrument_token: int):
     finally:
         await market_broadcaster.disconnect(instrument_token, ws)
         market_ws.unsubscribe(instrument_token)
+        log.info(f"🔴 Market WS disconnected | token={instrument_token}")
 
 # =====================================================
-# SYSTEM / DEBUG
+# 🔥 SUBPROCESS HELPERS
 # =====================================================
-@app.get("/__routes")
-def list_all_routes():
-    return [{"path": r.path, "methods": list(getattr(r, "methods", []))}
-            for r in app.router.routes]
+def safe_subprocess(module: str, label: str):
+    if os.getenv("RUN_MAIN") != "true" and os.getenv("UVICORN_RELOAD") == "true":
+        log.info(f"⏭️ Skipping {label} (reload child)")
+        return
 
-
-@app.get("/health")
-def health():
-    return {
-        "status": "OK",
-        "trading": "ENABLED",
-        "time": int(time.time()),
-    }
+    log.info(f"🚀 Starting {label}")
+    subprocess.Popen(
+        [sys.executable, "-m", module],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
+    )
 
 # =====================================================
-# STARTUP / SHUTDOWN
+# STARTUP
 # =====================================================
 @app.on_event("startup")
 async def startup_core():
     global market_ws, subscription_manager
 
-    init_db()
+    log.info("🚀 Backend startup initiated")
 
+    init_db()
+    log.info("✅ Database initialized")
+
+    if os.environ.get("RUN_MAIN") == "true" or not os.getenv("UVICORN_RELOAD"):
+
+        # 🕯️ Candle Builder
+        safe_subprocess("app.candle_builder", "Candle Builder")
+
+        # 🧠 Indicator Runner (THREAD)
+        threading.Thread(
+            target=run_indicator_engine,
+            daemon=True
+        ).start()
+        log.info("🧠 Indicator Runner Auto-Started")
+
+        # 🧠 MTF Runner
+        safe_subprocess("app.mtf_runner", "MTF Runner")
+
+        # 🤖 AI MODEL
+        safe_subprocess("app.services.ai_model_runner", "AI Model Runner")
+
+        # 🔗 ML INDICATOR BRIDGE
+        safe_subprocess("app.services.ml_indicator_bridge", "ML Indicator Bridge")
+
+        # 📰 SENTIMENT (🔥 ISOLATED)
+        safe_subprocess("app.services.sentiment_runner", "Sentiment Runner")
+
+    # -------------------------
+    # Market WS
+    # -------------------------
     loop = asyncio.get_running_loop()
     kite = kite_client.get_user_kite(user_id=1)
 
@@ -573,16 +272,37 @@ async def startup_core():
         api_key=kite.api_key,
         access_token=kite.access_token,
         broadcaster=market_broadcaster,
-        redis_client=redis_client,   # ✅ FIX
-        loop=loop
+        redis_client=redis_client,
+        loop=loop,
     )
-
     market_ws.start()
+    log.info("📡 Zerodha Market WS started")
+
     subscription_manager = SubscriptionManager(market_ws)
 
-    log.info("🟢 QuantX Backend Core + Zerodha Market WS Started")
+    # -------------------------
+    # REST Sync
+    # -------------------------
+    await asyncio.sleep(15)
 
+    asyncio.create_task(
+        OrdersSyncService(kite, order_broadcaster).poll_orders(user_id=1)
+    )
+    asyncio.create_task(
+        PositionsSyncService(kite, position_broadcaster).poll_positions(user_id=1)
+    )
+    asyncio.create_task(
+        FundsSyncService(kite, funds_broadcaster).poll_funds(user_id=1)
+    )
 
+    log.info("🟢 QuantX Backend READY")
+    log.info("🧠 Strategy Engine READY (Idle)")
+    log.info("📊 Market Cache READY")
+    log.info("📡 Waiting for strategy signal subscriptions")
+
+# =====================================================
+# SHUTDOWN
+# =====================================================
 @app.on_event("shutdown")
 async def shutdown():
     log.info("🛑 QuantX Backend Stopped")
